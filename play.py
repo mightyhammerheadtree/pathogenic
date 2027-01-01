@@ -58,7 +58,14 @@ def assemble(root):
 
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
-        ".wasm": "application/wasm", ".pck": "application/octet-stream", ".mp4": "video/mp4"}
+        ".json": "application/json", ".wasm": "application/wasm",
+        ".pck": "application/octet-stream", ".mp4": "video/mp4"}
+
+
+def mime_type(path):
+    if path.parent.name == "parts" and re.fullmatch(r"index\.pck\.\d{3}", path.name):
+        return "application/octet-stream"
+    return MIME.get(path.suffix)
 
 
 class Player(BaseHTTPRequestHandler):
@@ -69,10 +76,11 @@ class Player(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.local_address:
             return self.send_error(403)
         name = urlsplit(self.path).path[1:] or "index.html"
-        if not re.fullmatch(r"(?:media/)?[\w.-]+", name):
+        if not re.fullmatch(r"(?:(?:media|parts)/)?[\w.-]+", name):
             return self.send_error(404)
         path = (ROOT / name).resolve()
-        if ROOT not in path.parents or path.suffix not in MIME or not path.is_file():
+        content_type = mime_type(path)
+        if ROOT not in path.parents or content_type is None or not path.is_file():
             return self.send_error(404)
         size = path.stat().st_size
         start, end = 0, size - 1
@@ -87,7 +95,7 @@ class Player(BaseHTTPRequestHandler):
         self.send_response(206 if match else 200)
         if match:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Content-Type", MIME[path.suffix])
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "no-store")
@@ -112,11 +120,14 @@ class Player(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assemble-only", action="store_true")
+    parser.add_argument("--no-assemble", action="store_true",
+                        help="Serve the parts directly; the browser reassembles index.pck in memory.")
     parser.add_argument("--port", type=int, default=8138)
     args = parser.parse_args()
-    print("Checking game pack...", flush=True)
     try:
-        print("Verified", assemble(ROOT), flush=True)
+        if not args.no_assemble:
+            print("Checking game pack...", flush=True)
+            print("Verified", assemble(ROOT), flush=True)
         if not args.assemble_only:
             with ThreadingHTTPServer(("127.0.0.1", args.port), Player) as server:
                 server.local_address = "127.0.0.1:%d" % server.server_port

@@ -303,6 +303,17 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		mainPack: null,
 		/**
+		 * Optional callback (rtenv, packPath, onProgress) used by startGame to
+		 * populate the main pack in the Emscripten filesystem instead of
+		 * downloading a single pack file. Used to reassemble index.pck from parts.
+		 *
+		 * @ignore
+		 * @export
+		 * @default
+		 * @type {?function(!Object, string, ?function(number, number)):!Promise}
+		 */
+		mainPackLoader: null,
+		/**
 		 * Specify a language code to select the proper localization for the game.
 		 *
 		 * The browser locale will be used if none is specified. See complete list of
@@ -858,10 +869,13 @@ const Engine = (function () {
 				this.config.args = ['--main-pack', pack].concat(this.config.args);
 				// Start and init with execName as loadPath if not inited.
 				const me = this;
-				return Promise.all([
-					this.init(exe),
-					this.preloadFile(pack, pack),
-				]).then(function () {
+				const init = this.init(exe);
+				const packPromise = typeof this.config.mainPackLoader === 'function'
+					? init.then(function () {
+						return me.config.mainPackLoader(me.rtenv, pack, me.config.onProgress);
+					})
+					: Promise.all([init, this.preloadFile(pack, pack)]);
+				return packPromise.then(function () {
 					return me.start.apply(me);
 				});
 			},
